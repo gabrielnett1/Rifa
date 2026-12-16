@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -21,7 +21,6 @@ import {
   db,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
 } from '../firebase';
 import {
   formatCop,
@@ -44,6 +43,16 @@ interface TicketBoardProps {
 
 type FilterMode = 'all' | 'available' | 'reserved' | 'paid';
 
+const LOCAL_RES_STORAGE_KEY = 'pixel_rifa_guest_reservations';
+
+interface LocalGuestReservation {
+  id: string;
+  buyerName: string;
+  ticketNumbers: number[];
+  totalCop: number;
+  paymentMethod: PaymentMethod;
+}
+
 export function TicketBoard({
   tickets,
   raffleState,
@@ -64,6 +73,22 @@ export function TicketBoard({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [guestReservations, setGuestReservations] = useState<LocalGuestReservation[]>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_RES_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as LocalGuestReservation[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_RES_STORAGE_KEY, JSON.stringify(guestReservations.slice(0, 10)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [guestReservations]);
 
   const counts = useMemo(() => {
     let available = 0;
@@ -178,30 +203,12 @@ export function TicketBoard({
       return;
     }
 
-    let currentUser = user;
-    if (!currentUser) {
-      try {
-        const cred = await signInWithGoogle();
-        currentUser = cred.user;
-      } catch {
-        setFeedback({
-          type: 'err',
-          text: 'Debes iniciar sesión con Google para confirmar la reserva en línea.',
-        });
-        return;
-      }
-    }
-
     const cleanName = buyerName.trim().slice(0, VALIDATION_LIMITS.HOLDER_MAX);
     const cleanPhone = whatsapp.trim().slice(0, VALIDATION_LIMITS.PHONE_MAX);
     const cleanNotes = notes.trim().slice(0, VALIDATION_LIMITS.NOTE_MAX);
 
     if (cleanName.length < 2) {
       setFeedback({ type: 'err', text: 'Escribe tu nombre o alias (mínimo 2 caracteres).' });
-      return;
-    }
-    if (cleanPhone.length < 7) {
-      setFeedback({ type: 'err', text: 'Escribe un número de WhatsApp válido (mínimo 7 dígitos).' });
       return;
     }
 
@@ -222,14 +229,18 @@ export function TicketBoard({
     setSubmitting(true);
     const resRef = doc(collection(db, 'reservations'));
     const resId = resRef.id;
+    const isVerifiedAccount = Boolean(user && user.emailVerified);
 
     try {
       const batch = writeBatch(db);
       batch.set(resRef, {
         id: resId,
-        buyerUid: currentUser.uid,
+        buyerUid: isVerifiedAccount && user ? user.uid : 'guest',
         buyerName: cleanName,
-        buyerEmail: (currentUser.email || '').slice(0, VALIDATION_LIMITS.EMAIL_MAX),
+        buyerEmail:
+          isVerifiedAccount && user
+            ? (user.email || '').slice(0, VALIDATION_LIMITS.EMAIL_MAX)
+            : '',
         whatsapp: cleanPhone,
         ticketNumbers: selectedNumbers,
         totalCop: selectedNumbers.length * TICKET_PRICE_COP,
@@ -254,11 +265,23 @@ export function TicketBoard({
 
       await batch.commit();
       pixelSound.playFanfare();
+      if (!isVerifiedAccount) {
+        setGuestReservations((prev) => [
+          {
+            id: resId,
+            buyerName: cleanName,
+            ticketNumbers: selectedNumbers,
+            totalCop: selectedNumbers.length * TICKET_PRICE_COP,
+            paymentMethod,
+          },
+          ...prev,
+        ]);
+      }
       setSelectedNumbers([]);
       setNotes('');
       setFeedback({
         type: 'ok',
-        text: 'Reserva guardada. Realiza tu transferencia y envía el comprobante para marcar tus boletas como pagadas.',
+        text: 'Tus boletas quedaron apartadas con tu nombre en el tablero. Realiza tu transferencia y envía el comprobante para confirmar el pago.',
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `reservations/${resId}`);
@@ -572,7 +595,7 @@ export function TicketBoard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      WhatsApp de contacto
+                      WhatsApp (opcional)
                     </label>
                     <input
                       type="tel"
@@ -632,11 +655,7 @@ export function TicketBoard({
                   disabled={submitting || selectedNumbers.length === 0}
                   className="pixel-btn w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-[#0f1424] font-bold text-sm px-4 py-3 cursor-pointer whitespace-nowrap"
                 >
-                  {submitting
-                    ? 'Guardando reserva...'
-                    : user
-                      ? 'Apartar boletas ahora'
-                      : 'Iniciar con Google y apartar'}
+                  {submitting ? 'Apartando boletas...' : 'Apartar boletas ahora'}
                 </button>
               </form>
 
@@ -666,7 +685,58 @@ export function TicketBoard({
               </div>
             </div>
 
-            {/* User's Reservations */}
+            {/* Guest Reservations in localStorage */}
+            {!user && guestReservations.length > 0 && (
+              <div className="pixel-panel p-5 space-y-3">
+                <h4 className="font-pixel text-sm text-slate-100">
+                  Tus reservas ({guestReservations.length})
+                </h4>
+                <div className="space-y-2.5">
+                  {guestReservations.map((res) => {
+                    const liveTickets = res.ticketNumbers.map((n) =>
+                      tickets.find((t) => t.number === n)
+                    );
+                    const allPaid = liveTickets.every((t) => t?.status === 'paid');
+                    const anyAvailable = liveTickets.some((t) => t?.status === 'available');
+                    return (
+                      <div
+                        key={res.id}
+                        className="bg-[#0b0f1c] border border-[#2c3a5e] p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-data font-bold text-amber-400">
+                            {res.ticketNumbers.map((n) => `#${formatTicketId(n)}`).join(', ')}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              allPaid
+                                ? 'text-emerald-400'
+                                : anyAvailable
+                                  ? 'text-slate-400'
+                                  : 'text-amber-300'
+                            }`}
+                          >
+                            {allPaid
+                              ? 'Pagado y confirmado'
+                              : anyAvailable
+                                ? 'Liberado'
+                                : 'Reservado (pend. pago)'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-400">
+                          <span className="font-data">
+                            {res.buyerName} · {formatCop(res.totalCop)}
+                          </span>
+                          <span>{res.paymentMethod}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Authenticated User's Reservations */}
             {user && myReservations.length > 0 && (
               <div className="pixel-panel p-5 space-y-3">
                 <h4 className="font-pixel text-sm text-slate-100">

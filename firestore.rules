@@ -112,7 +112,7 @@ service cloud.firestore {
         isValidId(data.buyerUid) &&
         data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 60 &&
         data.buyerEmail is string && data.buyerEmail.size() <= 120 &&
-        data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 30 &&
+        data.whatsapp is string && data.whatsapp.size() <= 30 &&
         data.ticketNumbers is list && data.ticketNumbers.size() >= 1 && data.ticketNumbers.size() <= 10 &&
         data.ticketNumbers[0] is int && data.ticketNumbers[0] >= 1 && data.ticketNumbers[0] <= 120 &&
         data.totalCop is int && data.totalCop == data.ticketNumbers.size() * 20000 &&
@@ -146,8 +146,7 @@ service cloud.firestore {
     match /tickets/{ticketId} {
       allow get: if isValidTicketId(ticketId);
       allow list: if resource.data.number >= 1 && resource.data.number <= 120;
-      allow create: if isVerifiedUser() &&
-        isValidTicketId(ticketId) &&
+      allow create: if isValidTicketId(ticketId) &&
         isValidTicket(incoming(), ticketId) &&
         incoming().updatedAt == request.time && (
           isAdmin() || (
@@ -155,12 +154,11 @@ service cloud.firestore {
             incoming().holder.size() >= 2 &&
             isValidId(incoming().reservationId) &&
             existsAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)) &&
-            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.buyerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.status == 'pending' &&
             getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.ticketNumbers.hasAny([incoming().number])
           )
         );
-      allow update: if isVerifiedUser() &&
-        isValidTicketId(ticketId) &&
+      allow update: if isValidTicketId(ticketId) &&
         isValidTicket(incoming(), ticketId) &&
         incoming().number == existing().number &&
         incoming().updatedAt == request.time && (
@@ -171,7 +169,7 @@ service cloud.firestore {
             isValidId(incoming().reservationId) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'holder', 'reservationId', 'updatedAt']) &&
             existsAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)) &&
-            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.buyerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.status == 'pending' &&
             getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.ticketNumbers.hasAny([incoming().number])
           )
         );
@@ -185,14 +183,16 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.buyerUid == request.auth.uid || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
-        isValidId(reservationId) &&
+      allow create: if isValidId(reservationId) &&
         isValidReservation(incoming(), reservationId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
           isAdmin() || (
-            incoming().buyerUid == request.auth.uid &&
-            incoming().status == 'pending'
+            incoming().status == 'pending' &&
+            (
+              (isVerifiedUser() && incoming().buyerUid == request.auth.uid) ||
+              (!isSignedIn() && incoming().buyerUid == 'guest' && incoming().buyerEmail == '')
+            )
           )
         );
       allow update: if isVerifiedUser() &&
@@ -203,6 +203,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() || (
+            existing().buyerUid != 'guest' &&
             existing().buyerUid == request.auth.uid &&
             existing().status == 'pending' &&
             incoming().status == 'cancelled' &&

@@ -67,7 +67,7 @@
     },
     "Reservation": {
       "title": "Reservation",
-      "description": "Private ticket reservation record containing buyer contact details and payment status.",
+      "description": "Private ticket reservation record containing buyer name and optional contact details.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

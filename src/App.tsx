@@ -533,7 +533,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 text-slate-300 hover:text-amber-400 cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                Iniciar sesión (Participantes / Organizador)
+                Acceso Organizador
               </button>
             )}
           </div>
