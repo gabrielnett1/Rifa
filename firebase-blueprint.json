@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "RaffleState": {
+      "title": "RaffleState",
+      "description": "Public configuration, prize metadata, payment instructions, and live roulette draw state for the pixel art raffle.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 100 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "goalCop": { "type": "integer" },
+        "ticketPriceCop": { "type": "integer" },
+        "totalTickets": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["open", "sold_out", "spinning_first", "first_won", "spinning_second", "completed"]
+        },
+        "nequiNumber": { "type": "string", "maxLength": 30 },
+        "daviplataNumber": { "type": "string", "maxLength": 30 },
+        "whatsappNumber": { "type": "string", "maxLength": 30 },
+        "paymentNote": { "type": "string", "maxLength": 240 },
+        "rouletteTargetPrize": { "type": "integer" },
+        "rouletteActiveSpinId": { "type": "string", "maxLength": 64 },
+        "rouletteWinningNumber": { "type": "integer" },
+        "rouletteStartedAtMs": { "type": "integer" },
+        "rouletteDurationMs": { "type": "integer" },
+        "firstWinnerNumber": { "type": "integer" },
+        "firstWinnerHolder": { "type": "string", "maxLength": 60 },
+        "secondWinnerNumber": { "type": "integer" },
+        "secondWinnerHolder": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "subtitle",
+        "goalCop",
+        "ticketPriceCop",
+        "totalTickets",
+        "status",
+        "nequiNumber",
+        "daviplataNumber",
+        "whatsappNumber",
+        "paymentNote",
+        "rouletteTargetPrize",
+        "rouletteActiveSpinId",
+        "rouletteWinningNumber",
+        "rouletteStartedAtMs",
+        "rouletteDurationMs",
+        "firstWinnerNumber",
+        "firstWinnerHolder",
+        "secondWinnerNumber",
+        "secondWinnerHolder",
+        "updatedAt"
+      ]
+    },
+    "RaffleTicket": {
+      "title": "RaffleTicket",
+      "description": "Public non-PII status of an individual raffle number from 001 to 120.",
+      "type": "object",
+      "properties": {
+        "number": { "type": "integer" },
+        "status": { "type": "string", "enum": ["available", "reserved", "paid"] },
+        "holder": { "type": "string", "maxLength": 40 },
+        "reservationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "status", "holder", "reservationId", "updatedAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Private ticket reservation record containing buyer contact details and payment status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "maxLength": 60 },
+        "buyerEmail": { "type": "string", "maxLength": 120 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "ticketNumbers": { "type": "array" },
+        "totalCop": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["Nequi", "Daviplata", "Bancolombia", "Efectivo"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "buyerUid",
+        "buyerName",
+        "buyerEmail",
+        "whatsapp",
+        "ticketNumbers",
+        "totalCop",
+        "paymentMethod",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit raffle administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/raffle/{docId}": {
+      "schema": { "$ref": "#/entities/RaffleState" },
+      "description": "Singleton raffle configuration and live roulette state at /raffle/main."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/RaffleTicket" },
+      "description": "Public ticket slots 001..120 without PII."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Private participant reservations containing contact info, isolated to buyer and admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role registry."
+    }
+  }
+}

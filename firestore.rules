@@ -1,0 +1,227 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTicketId(id) {
+      return id is string && id.matches('^(00[1-9]|0[1-9][0-9]|1[0-1][0-9]|120)$');
+    }
+
+    function ticketIdMatchesNumber(ticketId, num) {
+      return (num < 10 && ticketId == '00' + string(num)) ||
+        (num >= 10 && num < 100 && ticketId == '0' + string(num)) ||
+        (num >= 100 && ticketId == string(num));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'gmurcia@unal.edu.co' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidRaffleState(data) {
+      return data.keys().hasAll([
+          'title', 'subtitle', 'goalCop', 'ticketPriceCop', 'totalTickets',
+          'status', 'nequiNumber', 'daviplataNumber', 'whatsappNumber', 'paymentNote',
+          'rouletteTargetPrize', 'rouletteActiveSpinId', 'rouletteWinningNumber',
+          'rouletteStartedAtMs', 'rouletteDurationMs',
+          'firstWinnerNumber', 'firstWinnerHolder',
+          'secondWinnerNumber', 'secondWinnerHolder', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'subtitle', 'goalCop', 'ticketPriceCop', 'totalTickets',
+          'status', 'nequiNumber', 'daviplataNumber', 'whatsappNumber', 'paymentNote',
+          'rouletteTargetPrize', 'rouletteActiveSpinId', 'rouletteWinningNumber',
+          'rouletteStartedAtMs', 'rouletteDurationMs',
+          'firstWinnerNumber', 'firstWinnerHolder',
+          'secondWinnerNumber', 'secondWinnerHolder', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+        data.subtitle is string && data.subtitle.size() <= 240 &&
+        data.goalCop is int && data.goalCop >= 0 && data.goalCop <= 100000000 &&
+        data.ticketPriceCop is int && data.ticketPriceCop >= 1000 && data.ticketPriceCop <= 1000000 &&
+        data.totalTickets is int && data.totalTickets == 120 &&
+        data.status in ['open', 'sold_out', 'spinning_first', 'first_won', 'spinning_second', 'completed'] &&
+        data.nequiNumber is string && data.nequiNumber.size() <= 30 &&
+        data.daviplataNumber is string && data.daviplataNumber.size() <= 30 &&
+        data.whatsappNumber is string && data.whatsappNumber.size() <= 30 &&
+        data.paymentNote is string && data.paymentNote.size() <= 240 &&
+        data.rouletteTargetPrize is int && (data.rouletteTargetPrize == 1 || data.rouletteTargetPrize == 2) &&
+        data.rouletteActiveSpinId is string && data.rouletteActiveSpinId.size() <= 64 &&
+        data.rouletteWinningNumber is int && data.rouletteWinningNumber >= 0 && data.rouletteWinningNumber <= 120 &&
+        data.rouletteStartedAtMs is int && data.rouletteStartedAtMs >= 0 &&
+        data.rouletteDurationMs is int && data.rouletteDurationMs >= 1000 && data.rouletteDurationMs <= 20000 &&
+        data.firstWinnerNumber is int && data.firstWinnerNumber >= 0 && data.firstWinnerNumber <= 120 &&
+        data.firstWinnerHolder is string && data.firstWinnerHolder.size() <= 60 &&
+        data.secondWinnerNumber is int && data.secondWinnerNumber >= 0 && data.secondWinnerNumber <= 120 &&
+        data.secondWinnerHolder is string && data.secondWinnerHolder.size() <= 60 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data, ticketId) {
+      return data.keys().hasAll(['number', 'status', 'holder', 'reservationId', 'updatedAt']) &&
+        data.keys().hasOnly(['number', 'status', 'holder', 'reservationId', 'updatedAt']) &&
+        data.number is int && data.number >= 1 && data.number <= 120 &&
+        ticketIdMatchesNumber(ticketId, data.number) &&
+        data.status in ['available', 'reserved', 'paid'] &&
+        data.holder is string && data.holder.size() <= 40 &&
+        data.reservationId is string && data.reservationId.size() <= 128 &&
+        data.reservationId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReservation(data, reservationId) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'buyerEmail', 'whatsapp',
+          'ticketNumbers', 'totalCop', 'paymentMethod', 'status', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'buyerEmail', 'whatsapp',
+          'ticketNumbers', 'totalCop', 'paymentMethod', 'status', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == reservationId &&
+        isValidId(data.id) &&
+        isValidId(data.buyerUid) &&
+        data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 60 &&
+        data.buyerEmail is string && data.buyerEmail.size() <= 120 &&
+        data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 30 &&
+        data.ticketNumbers is list && data.ticketNumbers.size() >= 1 && data.ticketNumbers.size() <= 10 &&
+        data.ticketNumbers[0] is int && data.ticketNumbers[0] >= 1 && data.ticketNumbers[0] <= 120 &&
+        data.totalCop is int && data.totalCop == data.ticketNumbers.size() * 20000 &&
+        data.paymentMethod in ['Nequi', 'Daviplata', 'Bancolombia', 'Efectivo'] &&
+        data.status in ['pending', 'confirmed', 'cancelled'] &&
+        data.notes is string && data.notes.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid == adminId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /raffle/{docId} {
+      allow get: if docId == 'main';
+      allow list: if false;
+      allow create, update: if docId == 'main' &&
+        isAdmin() &&
+        isValidRaffleState(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isValidTicketId(ticketId);
+      allow list: if resource.data.number >= 1 && resource.data.number <= 120;
+      allow create: if isVerifiedUser() &&
+        isValidTicketId(ticketId) &&
+        isValidTicket(incoming(), ticketId) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().status == 'reserved' &&
+            incoming().holder.size() >= 2 &&
+            isValidId(incoming().reservationId) &&
+            existsAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)) &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.buyerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.ticketNumbers.hasAny([incoming().number])
+          )
+        );
+      allow update: if isVerifiedUser() &&
+        isValidTicketId(ticketId) &&
+        isValidTicket(incoming(), ticketId) &&
+        incoming().number == existing().number &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().status == 'available' &&
+            incoming().status == 'reserved' &&
+            incoming().holder.size() >= 2 &&
+            isValidId(incoming().reservationId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'holder', 'reservationId', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)) &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.buyerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId)).data.ticketNumbers.hasAny([incoming().number])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /reservations/{reservationId} {
+      allow get: if isSignedIn() && isValidId(reservationId) && (
+        existing().buyerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(reservationId) &&
+        isValidReservation(incoming(), reservationId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().buyerUid == request.auth.uid &&
+            incoming().status == 'pending'
+          )
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(reservationId) &&
+        isValidReservation(incoming(), reservationId) &&
+        incoming().id == existing().id &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().buyerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(reservationId);
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (
+        request.auth.uid == adminId || isAdmin()
+      );
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminUser(incoming(), adminId) &&
+        incoming().createdAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
