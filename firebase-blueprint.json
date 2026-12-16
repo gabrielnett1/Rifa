@@ -80,6 +80,7 @@
         "paymentMethod": { "type": "string", "enum": ["Nequi", "Daviplata", "Bancolombia", "Efectivo"] },
         "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
         "notes": { "type": "string", "maxLength": 240 },
+        "hasReceipt": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -97,6 +98,18 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PaymentReceipt": {
+      "title": "PaymentReceipt",
+      "description": "Compressed payment transfer screenshot attached to a reservation, readable only by admin.",
+      "type": "object",
+      "properties": {
+        "reservationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageDataUrl": { "type": "string", "maxLength": 160000 },
+        "fileName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reservationId", "imageDataUrl", "fileName", "createdAt"]
     },
     "AdminUser": {
       "title": "AdminUser",
@@ -122,6 +135,10 @@
     "/reservations/{reservationId}": {
       "schema": { "$ref": "#/entities/Reservation" },
       "description": "Private participant reservations containing contact info, isolated to buyer and admin."
+    },
+    "/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/PaymentReceipt" },
+      "description": "Compressed payment screenshots linked to reservations, readable only by admin."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

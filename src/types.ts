@@ -74,8 +74,16 @@ export interface Reservation {
   paymentMethod: PaymentMethod;
   status: ReservationStatus;
   notes: string;
+  hasReceipt?: boolean;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface PaymentReceipt {
+  reservationId: string;
+  imageDataUrl: string;
+  fileName: string;
+  createdAt?: Timestamp | null;
 }
 
 export const DEFAULT_RAFFLE_STATE: RaffleState = {

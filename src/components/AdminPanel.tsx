@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import {
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { Check, Play, RotateCcw, Save, Settings, ShieldCheck, X } from 'lucide-react';
+import { Check, Eye, Play, RotateCcw, Save, Settings, ShieldCheck, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   formatCop,
   formatTicketId,
   TOTAL_TICKETS,
   VALIDATION_LIMITS,
+  type PaymentReceipt,
   type RaffleState,
   type RaffleTicket,
   type Reservation,
@@ -52,6 +54,31 @@ export function AdminPanel({
   const [whatsapp, setWhatsapp] = useState(raffleState.whatsappNumber);
   const [paymentNote, setPaymentNote] = useState(raffleState.paymentNote);
   const [includeReservedInDraw, setIncludeReservedInDraw] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{
+    res: Reservation;
+    receipt: PaymentReceipt;
+  } | null>(null);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+
+  const handleViewReceipt = async (res: Reservation) => {
+    setLoadingReceiptId(res.id);
+    setAdminFeedback(null);
+    try {
+      const snap = await getDoc(doc(db, 'receipts', res.id));
+      if (!snap.exists()) {
+        setAdminFeedback('No se encontró la imagen del comprobante.');
+        return;
+      }
+      setViewingReceipt({
+        res,
+        receipt: snap.data() as PaymentReceipt,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `receipts/${res.id}`);
+    } finally {
+      setLoadingReceiptId(null);
+    }
+  };
 
   const paidTickets = tickets.filter((t) => t.status === 'paid');
   const eligibleTickets = includeReservedInDraw
@@ -343,19 +370,30 @@ export function AdminPanel({
                         <p className="text-slate-400 italic">"{res.notes}"</p>
                       )}
 
-                      {res.status !== 'cancelled' && (
-                        <div className="flex items-center gap-2 pt-1">
-                          {res.status === 'pending' && (
-                            <button
-                              type="button"
-                              disabled={busyId === res.id}
-                              onClick={() => handleConfirmReservation(res)}
-                              className="pixel-btn inline-flex items-center gap-1 bg-emerald-500 text-[#0f1424] font-semibold px-3 py-1.5 cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Confirmar Pago
-                            </button>
-                          )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {res.hasReceipt && (
+                          <button
+                            type="button"
+                            disabled={loadingReceiptId === res.id}
+                            onClick={() => handleViewReceipt(res)}
+                            className="pixel-btn inline-flex items-center gap-1 bg-[#253256] hover:bg-[#31416f] text-sky-300 font-semibold px-3 py-1.5 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {loadingReceiptId === res.id ? 'Cargando...' : 'Ver captura'}
+                          </button>
+                        )}
+                        {res.status !== 'cancelled' && res.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={busyId === res.id}
+                            onClick={() => handleConfirmReservation(res)}
+                            className="pixel-btn inline-flex items-center gap-1 bg-emerald-500 text-[#0f1424] font-semibold px-3 py-1.5 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Confirmar Pago
+                          </button>
+                        )}
+                        {res.status !== 'cancelled' && (
                           <button
                             type="button"
                             disabled={busyId === res.id}
@@ -365,10 +403,74 @@ export function AdminPanel({
                             <X className="w-3.5 h-3.5" />
                             Liberar Boletas
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {viewingReceipt && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+                >
+                  <div className="pixel-panel-elevated max-w-lg w-full p-5 space-y-4">
+                    <div className="flex items-center justify-between border-b border-[#2c3a5e] pb-3">
+                      <div>
+                        <h3 className="font-pixel text-sm text-slate-100">
+                          Comprobante de {viewingReceipt.res.buyerName}
+                        </h3>
+                        <p className="text-xs font-data text-amber-400 mt-0.5">
+                          {viewingReceipt.res.ticketNumbers
+                            .map((n) => `#${formatTicketId(n)}`)
+                            .join(', ')}{' '}
+                          · {formatCop(viewingReceipt.res.totalCop)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setViewingReceipt(null)}
+                        aria-label="Cerrar comprobante"
+                        className="text-slate-400 hover:text-white p-1 cursor-pointer"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    <div className="bg-[#0b0f1c] border border-[#2c3a5e] p-2 max-h-[65vh] overflow-auto flex justify-center">
+                      <img
+                        src={viewingReceipt.receipt.imageDataUrl}
+                        alt={`Captura de pago de ${viewingReceipt.res.buyerName}`}
+                        className="max-w-full h-auto object-contain"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3">
+                      {viewingReceipt.res.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const target = viewingReceipt.res;
+                            setViewingReceipt(null);
+                            await handleConfirmReservation(target);
+                          }}
+                          className="pixel-btn inline-flex items-center gap-1.5 bg-emerald-500 text-[#0f1424] font-bold text-xs px-4 py-2 cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" />
+                          Confirmar Pago
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setViewingReceipt(null)}
+                        className="pixel-btn bg-[#253256] text-slate-100 font-semibold text-xs px-4 py-2 cursor-pointer"
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

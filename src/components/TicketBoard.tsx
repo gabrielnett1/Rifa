@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -11,6 +11,7 @@ import {
   Copy,
   Dices,
   ExternalLink,
+  ImagePlus,
   Search,
   Trash2,
   Volume2,
@@ -32,6 +33,7 @@ import {
   type RaffleTicket,
   type Reservation,
 } from '../types';
+import { compressReceiptImage } from '../utils/imageCompress';
 import { pixelSound } from '../utils/sound';
 
 interface TicketBoardProps {
@@ -70,6 +72,12 @@ export function TicketBoard({
   const [whatsapp, setWhatsapp] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Nequi');
   const [notes, setNotes] = useState('');
+  const [receiptImage, setReceiptImage] = useState<{
+    imageDataUrl: string;
+    fileName: string;
+  } | null>(null);
+  const [compressingReceipt, setCompressingReceipt] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -247,9 +255,19 @@ export function TicketBoard({
         paymentMethod,
         status: 'pending',
         notes: cleanNotes,
+        hasReceipt: Boolean(receiptImage),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (receiptImage) {
+        batch.set(doc(db, 'receipts', resId), {
+          reservationId: resId,
+          imageDataUrl: receiptImage.imageDataUrl,
+          fileName: receiptImage.fileName,
+          createdAt: serverTimestamp(),
+        });
+      }
 
       for (const num of selectedNumbers) {
         const ticketId = formatTicketId(num);
@@ -279,9 +297,13 @@ export function TicketBoard({
       }
       setSelectedNumbers([]);
       setNotes('');
+      setReceiptImage(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setFeedback({
         type: 'ok',
-        text: 'Tus boletas quedaron apartadas con tu nombre en el tablero. Realiza tu transferencia y envía el comprobante para confirmar el pago.',
+        text: receiptImage
+          ? 'Tus boletas y la captura del pago quedaron registradas. El organizador revisará tu comprobante para confirmarlas.'
+          : 'Tus boletas quedaron apartadas con tu nombre en el tablero. Realiza tu transferencia y envía el comprobante para confirmar el pago.',
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `reservations/${resId}`);
@@ -637,6 +659,79 @@ export function TicketBoard({
                   />
                 </div>
 
+                {/* Upload Payment Screenshot */}
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setFeedback(null);
+                      setCompressingReceipt(true);
+                      try {
+                        const compressed = await compressReceiptImage(file);
+                        setReceiptImage(compressed);
+                      } catch (err) {
+                        setFeedback({
+                          type: 'err',
+                          text:
+                            err instanceof Error
+                              ? err.message
+                              : 'No se pudo cargar la captura del pago.',
+                        });
+                      } finally {
+                        setCompressingReceipt(false);
+                      }
+                    }}
+                    className="hidden"
+                  />
+
+                  {!receiptImage ? (
+                    <button
+                      type="button"
+                      disabled={compressingReceipt}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="pixel-btn w-full bg-[#253256] hover:bg-[#31416f] disabled:opacity-50 text-slate-100 text-xs font-semibold px-4 py-2.5 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <ImagePlus className="w-4 h-4 text-sky-400" />
+                      {compressingReceipt
+                        ? 'Procesando captura...'
+                        : 'Subir captura del pago (opcional)'}
+                    </button>
+                  ) : (
+                    <div className="bg-[#0b0f1c] border-2 border-emerald-500/80 p-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={receiptImage.imageDataUrl}
+                          alt="Vista previa de captura del pago"
+                          className="w-11 h-11 object-cover border border-[#324066] shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-emerald-400">
+                            Captura adjunta
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {receiptImage.fileName}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReceiptImage(null);
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        aria-label="Quitar captura"
+                        className="text-slate-400 hover:text-rose-400 p-1 cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {feedback && (
                   <div
                     role="status"
@@ -652,7 +747,7 @@ export function TicketBoard({
 
                 <button
                   type="submit"
-                  disabled={submitting || selectedNumbers.length === 0}
+                  disabled={submitting || compressingReceipt || selectedNumbers.length === 0}
                   className="pixel-btn w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-[#0f1424] font-bold text-sm px-4 py-3 cursor-pointer whitespace-nowrap"
                 >
                   {submitting ? 'Apartando boletas...' : 'Apartar boletas ahora'}

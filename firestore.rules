@@ -105,7 +105,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'buyerUid', 'buyerName', 'buyerEmail', 'whatsapp',
           'ticketNumbers', 'totalCop', 'paymentMethod', 'status', 'notes',
-          'createdAt', 'updatedAt'
+          'hasReceipt', 'createdAt', 'updatedAt'
         ]) &&
         data.id == reservationId &&
         isValidId(data.id) &&
@@ -119,8 +119,23 @@ service cloud.firestore {
         data.paymentMethod in ['Nequi', 'Daviplata', 'Bancolombia', 'Efectivo'] &&
         data.status in ['pending', 'confirmed', 'cancelled'] &&
         data.notes is string && data.notes.size() <= 240 &&
+        (!('hasReceipt' in data) || data.hasReceipt is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidReceipt(data, receiptId) {
+      return data.keys().hasAll(['reservationId', 'imageDataUrl', 'fileName', 'createdAt']) &&
+        data.keys().hasOnly(['reservationId', 'imageDataUrl', 'fileName', 'createdAt']) &&
+        data.reservationId == receiptId &&
+        isValidId(data.reservationId) &&
+        data.imageDataUrl is string &&
+        data.imageDataUrl.size() >= 30 &&
+        data.imageDataUrl.size() <= 160000 &&
+        data.imageDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.fileName is string &&
+        data.fileName.size() <= 80 &&
+        data.createdAt is timestamp;
     }
 
     function isValidAdminUser(data, adminId) {
@@ -211,6 +226,17 @@ service cloud.firestore {
           )
         );
       allow delete: if isAdmin() && isValidId(reservationId);
+    }
+
+    match /receipts/{receiptId} {
+      allow get: if isAdmin() && isValidId(receiptId);
+      allow list: if false;
+      allow create: if isValidId(receiptId) &&
+        isValidReceipt(incoming(), receiptId) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/reservations/$(receiptId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(receiptId);
     }
 
     match /admins/{adminId} {
