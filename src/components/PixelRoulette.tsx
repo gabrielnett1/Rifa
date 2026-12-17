@@ -12,10 +12,10 @@ interface PixelRouletteProps {
 const SLICE_PALETTE = [
   '#1E293B',
   '#263554',
+  '#1E3A8A',
   '#1D4ED8',
-  '#0F766E',
-  '#B45309',
   '#334155',
+  '#273552',
 ];
 
 export function PixelRoulette({
@@ -39,24 +39,24 @@ export function PixelRoulette({
     [tickets]
   );
 
-  // Use paid tickets if any exist during official draw; otherwise show all 120 numbers on the wheel
-  const wheelEntries = useMemo(() => {
-    const isOfficialDraw =
-      raffleState.status === 'spinning_first' ||
-      raffleState.status === 'first_won' ||
-      raffleState.status === 'spinning_second' ||
-      raffleState.status === 'completed';
+  const availableCount = useMemo(
+    () => tickets.filter((t) => t.status === 'available').length,
+    [tickets]
+  );
 
-    if (isOfficialDraw && paidTickets.length > 0) {
-      return paidTickets.filter((t) =>
-        raffleState.rouletteTargetPrize === 2 && raffleState.firstWinnerNumber > 0
-          ? t.number !== raffleState.firstWinnerNumber
-          : true
-      );
+  // Always show all 120 numbers on the wheel (including paid and reserved)
+  // so participants can spin freely to pick a number; exclude 1st winner only during 2nd official spin
+  const wheelEntries = useMemo(() => {
+    const isOfficialSecond =
+      (raffleState.status === 'spinning_second' || raffleState.status === 'completed') &&
+      raffleState.rouletteTargetPrize === 2 &&
+      raffleState.firstWinnerNumber > 0;
+
+    if (isOfficialSecond) {
+      return tickets.filter((t) => t.number !== raffleState.firstWinnerNumber);
     }
-    return paidTickets.length >= 4 ? paidTickets : tickets;
+    return tickets;
   }, [
-    paidTickets,
     tickets,
     raffleState.status,
     raffleState.rouletteTargetPrize,
@@ -279,10 +279,7 @@ export function PixelRoulette({
   };
 
   const isAnySpinning = isDemoSpinning || isLiveSpinning;
-  const activePoolLabel =
-    paidTickets.length >= 4
-      ? `${paidTickets.length} boletas pagadas en rueda`
-      : 'Modo vista previa (120 números)';
+  const activePoolLabel = `${wheelEntries.length} números en rueda (${availableCount} disp. · ${paidTickets.length} pagadas)`;
 
   return (
     <section id="ruleta" className="py-16 border-t border-[#232e4d]">
@@ -297,7 +294,7 @@ export function PixelRoulette({
             </h2>
           </div>
           <p className="text-sm text-slate-400 max-w-md">
-            Al venderse los 120 números realizaremos el giro oficial en tiempo real para el 1er y 2do premio. Puedes probar la ruleta ahora en modo demo.
+            Están cargados los 120 números (disponibles, reservados y pagados). Gira la ruleta para inspirarte y elegir tu número; al venderse todos haremos el sorteo oficial en tiempo real.
           </p>
         </div>
 
@@ -316,11 +313,17 @@ export function PixelRoulette({
             </div>
 
             {/* Live Pointer Number Readout */}
-            <div className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-4 py-3 flex items-center justify-between">
-              <span className="text-xs text-slate-400">Apuntando a:</span>
-              <span className="font-data text-lg sm:text-xl font-bold text-amber-400">
+            <div className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-4 py-3 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-400 shrink-0">Apuntando a:</span>
+              <span className="font-data text-base sm:text-xl font-bold text-amber-400 truncate">
                 #{pointerTicket ? formatTicketId(pointerTicket.number) : '001'}
-                {pointerTicket?.holder ? ` · ${pointerTicket.holder}` : ''}
+                {pointerTicket?.holder
+                  ? ` · ${pointerTicket.holder}`
+                  : pointerTicket?.status === 'available'
+                    ? ' · Disponible'
+                    : pointerTicket?.status === 'reserved'
+                      ? ' · Reservado'
+                      : ''}
               </span>
             </div>
 
@@ -338,6 +341,22 @@ export function PixelRoulette({
               />
             </div>
 
+            {/* Wheel color legend */}
+            <div className="w-full flex flex-wrap items-center justify-center gap-4 text-[11px] font-data text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 bg-[#1D4ED8] border border-slate-500 inline-block" />
+                Disponible
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 bg-[#B45309] border border-amber-400 inline-block" />
+                Reservada
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 bg-[#047857] border border-emerald-400 inline-block" />
+                Pagada
+              </span>
+            </div>
+
             <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#263253]">
               <button
                 type="button"
@@ -346,15 +365,35 @@ export function PixelRoulette({
                 className="pixel-btn inline-flex items-center gap-2 bg-[#253256] hover:bg-[#2f3f6b] disabled:opacity-50 text-slate-100 font-semibold text-sm px-4 py-2.5 cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-4 h-4 text-amber-400" />
-                {isDemoSpinning ? 'Girando demo...' : 'Probar ruleta (Demo)'}
+                {isDemoSpinning ? 'Girando demo...' : 'Girar ruleta (Demo)'}
               </button>
 
               {demoWinner && !isLiveSpinning && (
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="font-data text-emerald-400 font-bold">
-                    Demo: #{formatTicketId(demoWinner.number)}
-                    {demoWinner.holder ? ` (${demoWinner.holder})` : ''}
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span
+                    className={`font-data font-bold ${
+                      demoWinner.status === 'available'
+                        ? 'text-sky-400'
+                        : demoWinner.status === 'paid'
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                    }`}
+                  >
+                    #{formatTicketId(demoWinner.number)} ·{' '}
+                    {demoWinner.status === 'available'
+                      ? 'Disponible para elegir'
+                      : demoWinner.status === 'paid'
+                        ? `Pagado (${demoWinner.holder || 'Ocupado'})`
+                        : `Reservado (${demoWinner.holder || 'En espera'})`}
                   </span>
+                  {demoWinner.status === 'available' && (
+                    <a
+                      href="#tablero"
+                      className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-2"
+                    >
+                      Ir al tablero
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDemoWinner(null)}
