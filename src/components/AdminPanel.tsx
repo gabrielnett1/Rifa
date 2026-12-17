@@ -6,7 +6,7 @@ import {
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { Check, Eye, Play, RotateCcw, Save, Settings, ShieldCheck, X } from 'lucide-react';
+import { Check, Eye, Play, RotateCcw, Save, Settings, ShieldCheck, Trash2, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   formatCop,
@@ -59,6 +59,7 @@ export function AdminPanel({
     receipt: PaymentReceipt;
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+  const [confirmReleaseAll, setConfirmReleaseAll] = useState(false);
 
   const handleViewReceipt = async (res: Reservation) => {
     setLoadingReceiptId(res.id);
@@ -81,6 +82,7 @@ export function AdminPanel({
   };
 
   const paidTickets = tickets.filter((t) => t.status === 'paid');
+  const reservedTickets = tickets.filter((t) => t.status === 'reserved');
   const eligibleTickets = includeReservedInDraw
     ? tickets.filter((t) => t.status === 'paid' || t.status === 'reserved')
     : paidTickets;
@@ -112,18 +114,93 @@ export function AdminPanel({
     }
   };
 
-  const handleCancelReservation = async (res: Reservation) => {
+  const handleDeleteReceiptOnly = async (res: Reservation) => {
+    setBusyId(`del_receipt_${res.id}`);
+    setAdminFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'receipts', res.id));
+      batch.update(doc(db, 'reservations', res.id), {
+        hasReceipt: false,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      if (viewingReceipt?.res.id === res.id) {
+        setViewingReceipt(null);
+      }
+      setAdminFeedback(`Captura de ${res.buyerName} eliminada.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `receipts/${res.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteReservationAndRelease = async (res: Reservation) => {
     setBusyId(res.id);
     setAdminFeedback(null);
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, 'reservations', res.id), {
-        status: 'cancelled',
+      if (res.status !== 'confirmed') {
+        for (const num of res.ticketNumbers) {
+          const live = tickets.find((t) => t.number === num);
+          if (!live || live.reservationId === res.id || res.status === 'pending') {
+            batch.set(doc(db, 'tickets', formatTicketId(num)), {
+              number: num,
+              status: 'available',
+              holder: '',
+              reservationId: '',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+      batch.delete(doc(db, 'receipts', res.id));
+      batch.delete(doc(db, 'reservations', res.id));
+      await batch.commit();
+      if (viewingReceipt?.res.id === res.id) {
+        setViewingReceipt(null);
+      }
+      setAdminFeedback(
+        res.status === 'confirmed'
+          ? `Registro y captura de ${res.buyerName} eliminados.`
+          : `Reserva y captura de ${res.buyerName} eliminadas; boletas liberadas en el tablero.`
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `reservations/${res.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReleaseSingleTicket = async (ticket: RaffleTicket) => {
+    setBusyId(`release_${ticket.id}`);
+    setAdminFeedback(null);
+    try {
+      await setDoc(doc(db, 'tickets', ticket.id), {
+        number: ticket.number,
+        status: 'available',
+        holder: '',
+        reservationId: '',
         updatedAt: serverTimestamp(),
       });
-      for (const num of res.ticketNumbers) {
-        batch.set(doc(db, 'tickets', formatTicketId(num)), {
-          number: num,
+      setAdminFeedback(`Boleta #${ticket.id} liberada nuevamente como disponible.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `tickets/${ticket.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReleaseAllReservedTickets = async () => {
+    if (reservedTickets.length === 0) return;
+    setBusyId('release_all');
+    setAdminFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      for (const ticket of reservedTickets) {
+        batch.set(doc(db, 'tickets', ticket.id), {
+          number: ticket.number,
           status: 'available',
           holder: '',
           reservationId: '',
@@ -131,9 +208,10 @@ export function AdminPanel({
         });
       }
       await batch.commit();
-      setAdminFeedback(`Reserva cancelada y boletas liberadas.`);
+      setConfirmReleaseAll(false);
+      setAdminFeedback(`Se liberaron ${reservedTickets.length} boletas reservadas sin pago.`);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `reservations/${res.id}`);
+      handleFirestoreError(error, OperationType.WRITE, 'tickets');
     } finally {
       setBusyId(null);
     }
@@ -382,7 +460,18 @@ export function AdminPanel({
                             {loadingReceiptId === res.id ? 'Cargando...' : 'Ver captura'}
                           </button>
                         )}
-                        {res.status !== 'cancelled' && res.status === 'pending' && (
+                        {res.hasReceipt && (
+                          <button
+                            type="button"
+                            disabled={busyId === `del_receipt_${res.id}`}
+                            onClick={() => handleDeleteReceiptOnly(res)}
+                            className="pixel-btn inline-flex items-center gap-1 bg-[#253256] hover:bg-rose-950 text-rose-300 font-semibold px-3 py-1.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Eliminar captura
+                          </button>
+                        )}
+                        {res.status === 'pending' && (
                           <button
                             type="button"
                             disabled={busyId === res.id}
@@ -393,15 +482,15 @@ export function AdminPanel({
                             Confirmar Pago
                           </button>
                         )}
-                        {res.status !== 'cancelled' && (
+                        {res.status !== 'confirmed' && (
                           <button
                             type="button"
                             disabled={busyId === res.id}
-                            onClick={() => handleCancelReservation(res)}
-                            className="pixel-btn inline-flex items-center gap-1 bg-rose-900 text-rose-100 font-semibold px-3 py-1.5 cursor-pointer"
+                            onClick={() => handleDeleteReservationAndRelease(res)}
+                            className="pixel-btn inline-flex items-center gap-1 bg-rose-900 hover:bg-rose-800 text-rose-100 font-semibold px-3 py-1.5 cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" />
-                            Liberar Boletas
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Eliminar sin pago y liberar
                           </button>
                         )}
                       </div>
@@ -447,28 +536,40 @@ export function AdminPanel({
                       />
                     </div>
 
-                    <div className="flex items-center justify-end gap-3">
-                      {viewingReceipt.res.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const target = viewingReceipt.res;
-                            setViewingReceipt(null);
-                            await handleConfirmReservation(target);
-                          }}
-                          className="pixel-btn inline-flex items-center gap-1.5 bg-emerald-500 text-[#0f1424] font-bold text-xs px-4 py-2 cursor-pointer"
-                        >
-                          <Check className="w-4 h-4" />
-                          Confirmar Pago
-                        </button>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <button
                         type="button"
-                        onClick={() => setViewingReceipt(null)}
-                        className="pixel-btn bg-[#253256] text-slate-100 font-semibold text-xs px-4 py-2 cursor-pointer"
+                        disabled={busyId === `del_receipt_${viewingReceipt.res.id}`}
+                        onClick={() => handleDeleteReceiptOnly(viewingReceipt.res)}
+                        className="pixel-btn inline-flex items-center gap-1.5 bg-rose-900 hover:bg-rose-800 text-rose-100 font-semibold text-xs px-3 py-2 cursor-pointer"
                       >
-                        Cerrar
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Eliminar captura
                       </button>
+
+                      <div className="flex items-center gap-2">
+                        {viewingReceipt.res.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const target = viewingReceipt.res;
+                              setViewingReceipt(null);
+                              await handleConfirmReservation(target);
+                            }}
+                            className="pixel-btn inline-flex items-center gap-1.5 bg-emerald-500 text-[#0f1424] font-bold text-xs px-4 py-2 cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            Confirmar Pago
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setViewingReceipt(null)}
+                          className="pixel-btn bg-[#253256] text-slate-100 font-semibold text-xs px-4 py-2 cursor-pointer"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -477,59 +578,140 @@ export function AdminPanel({
           )}
 
           {tab === 'tickets' && (
-            <form
-              onSubmit={handleManualTicketSave}
-              className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
-            >
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  Número (1 - 120)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={120}
-                  value={manualNumber}
-                  onChange={(e) => setManualNumber(Number(e.target.value))}
-                  className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm font-data text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  Estado
-                </label>
-                <select
-                  value={manualStatus}
-                  onChange={(e) => setManualStatus(e.target.value as TicketStatus)}
-                  className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm text-slate-100"
-                >
-                  <option value="available">Disponible (Libre)</option>
-                  <option value="reserved">Reservado</option>
-                  <option value="paid">Pagado</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  Nombre en tablero
-                </label>
-                <input
-                  type="text"
-                  maxLength={VALIDATION_LIMITS.HOLDER_MAX}
-                  value={manualHolder}
-                  onChange={(e) => setManualHolder(e.target.value)}
-                  placeholder="Ej. Juan P."
-                  className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busyId === 'manual'}
-                className="pixel-btn inline-flex items-center justify-center gap-2 bg-amber-500 text-[#0f1424] font-bold text-sm px-4 py-2.5 cursor-pointer"
+            <div className="space-y-6">
+              <form
+                onSubmit={handleManualTicketSave}
+                className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
               >
-                <Save className="w-4 h-4" />
-                Guardar Boleta
-              </button>
-            </form>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    Número (1 - 120)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={manualNumber}
+                    onChange={(e) => setManualNumber(Number(e.target.value))}
+                    className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm font-data text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    Estado
+                  </label>
+                  <select
+                    value={manualStatus}
+                    onChange={(e) => setManualStatus(e.target.value as TicketStatus)}
+                    className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm text-slate-100"
+                  >
+                    <option value="available">Disponible (Libre)</option>
+                    <option value="reserved">Reservado</option>
+                    <option value="paid">Pagado</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    Nombre en tablero
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.HOLDER_MAX}
+                    value={manualHolder}
+                    onChange={(e) => setManualHolder(e.target.value)}
+                    placeholder="Ej. Juan P."
+                    className="w-full bg-[#0b0f1c] border-2 border-[#324066] px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyId === 'manual'}
+                  className="pixel-btn inline-flex items-center justify-center gap-2 bg-amber-500 text-[#0f1424] font-bold text-sm px-4 py-2.5 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  Guardar Boleta
+                </button>
+              </form>
+
+              <div className="border-t border-[#2c3a5e] pt-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-pixel text-sm text-amber-400">
+                      Boletas reservadas sin pago ({reservedTickets.length})
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Libera al instante números que apartaron pero no realizaron el pago.
+                    </p>
+                  </div>
+
+                  {reservedTickets.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      {!confirmReleaseAll ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReleaseAll(true)}
+                          className="pixel-btn inline-flex items-center gap-1.5 bg-rose-900 hover:bg-rose-800 text-rose-100 font-semibold text-xs px-3 py-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Liberar todas las reservadas
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === 'release_all'}
+                            onClick={handleReleaseAllReservedTickets}
+                            className="pixel-btn bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-3 py-2 cursor-pointer"
+                          >
+                            {busyId === 'release_all' ? 'Liberando...' : 'Sí, liberar todas'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReleaseAll(false)}
+                            className="text-xs text-slate-400 hover:text-white px-2 py-2 cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {reservedTickets.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No hay boletas en estado reservado en este momento.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {reservedTickets.map((ticket) => (
+                      <div
+                        key={ticket.id}
+                        className="bg-[#11172a] border border-[#2c3a5e] px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-data font-bold text-amber-400">
+                            #{ticket.id}
+                          </span>{' '}
+                          <span className="text-slate-200 truncate">
+                            {ticket.holder || 'Sin nombre'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busyId === `release_${ticket.id}`}
+                          onClick={() => handleReleaseSingleTicket(ticket)}
+                          className="text-rose-400 hover:text-rose-300 font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Liberar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
 
           {tab === 'roulette' && (
@@ -561,7 +743,7 @@ export function AdminPanel({
                     className="pixel-btn inline-flex items-center justify-center gap-2 bg-amber-500 disabled:opacity-50 text-[#0f1424] font-bold text-xs px-4 py-3 cursor-pointer"
                   >
                     <Play className="w-4 h-4" />
-                    Girar 1er Premio ($200.000 COP + Teclado)
+                    Girar 1er Premio ($250.000 COP + Redragon K552)
                   </button>
 
                   <button

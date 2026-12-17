@@ -35,8 +35,8 @@ import {
 } from './types';
 
 const HERO_IMG = '/src/assets/images/pixel_hero_arch_laptop_1797447423241.jpg';
-const PRIZE_FIRST_IMG = '/src/assets/images/pixel_prize_first_cash_keyboard_1797446521987.jpg';
-const PRIZE_SECOND_IMG = '/src/assets/images/pixel_prize_second_ps3_1797446522658.jpg';
+const PRIZE_FIRST_IMG = '/src/assets/images/pixel_prize_redragon_k552_1797519988130.jpg';
+const PRIZE_SECOND_IMG = '/src/assets/images/pixel_prize_ps3_gtav_1797519989175.jpg';
 const TROPHY_IMG = '/src/assets/images/pixel_roulette_trophy_1797446523594.jpg';
 
 function buildEmptyBoard(): RaffleTicket[] {
@@ -372,7 +372,7 @@ export default function App() {
                   {!prize1ImgFailed ? (
                     <img
                       src={PRIZE_FIRST_IMG}
-                      alt="Ilustración pixel art del primer premio: 200.000 COP y teclado"
+                      alt="Ilustración pixel art del primer premio: $250.000 COP y teclado mecánico Redragon K552 negro"
                       referrerPolicy="no-referrer"
                       onError={() => setPrize1ImgFailed(true)}
                       className="w-full h-full object-cover pixelated-img"
@@ -381,7 +381,7 @@ export default function App() {
                     <div className="w-full h-full flex flex-col items-center justify-center p-6 gap-2 bg-[#141c33]">
                       <Keyboard className="w-10 h-10 text-amber-400" />
                       <span className="font-pixel text-sm text-amber-400">
-                        $200.000 COP + Teclado
+                        $250.000 COP + Redragon K552
                       </span>
                     </div>
                   )}
@@ -392,12 +392,13 @@ export default function App() {
                       1er Ganador · Premio Mayor
                     </p>
                     <h3 className="font-pixel text-xl text-slate-50 mb-2">
-                      $200.000 COP + Teclado
+                      $250.000 COP + Teclado Mecánico Redragon K552
                     </h3>
                     <p className="text-sm text-slate-300 leading-relaxed">
                       El primer número seleccionado en la ruleta en vivo se lleva{' '}
-                      <strong className="text-white">$200.000 COP</strong> (en efectivo o transferencia inmediata) junto con un{' '}
-                      <strong className="text-white">teclado</strong> listo para estrenar.
+                      <strong className="text-white">$250.000 COP</strong> (en efectivo o transferencia inmediata) junto con un{' '}
+                      <strong className="text-white">Teclado Mecánico Redragon K552 LED 87 Teclas Negro</strong>{' '}
+                      (1 año de uso, en excelente estado).
                     </p>
                   </div>
                 </div>
@@ -409,7 +410,7 @@ export default function App() {
                   {!prize2ImgFailed ? (
                     <img
                       src={PRIZE_SECOND_IMG}
-                      alt="Ilustración pixel art del segundo premio: consola PS3 chipeada con control"
+                      alt="Ilustración pixel art del segundo premio: consola PS3 chipeada con control y GTA V"
                       referrerPolicy="no-referrer"
                       onError={() => setPrize2ImgFailed(true)}
                       className="w-full h-full object-cover pixelated-img"
@@ -434,7 +435,9 @@ export default function App() {
                     <p className="text-sm text-slate-300 leading-relaxed">
                       El segundo número ganador de la ruleta en vivo se lleva una{' '}
                       <strong className="text-white">PlayStation 3 chipeada</strong>{' '}
-                      con <strong className="text-white">1 control inalámbrico</strong>, lista para disfrutar tus juegos favoritos.
+                      con <strong className="text-white">1 control inalámbrico</strong>{' '}
+                      (usada, en excelente estado) lista para jugar títulos como{' '}
+                      <strong className="text-white">GTA V</strong> y más clásicos.
                     </p>
                   </div>
                 </div>

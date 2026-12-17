@@ -392,7 +392,7 @@ export function PixelRoulette({
                   Dos ganadores oficiales
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Primero giramos por los $200.000 COP + Teclado. Luego retiramos ese número y giramos por la PS3 chipeada con control.
+                  Primero giramos por los $250.000 COP + Teclado Redragon K552. Luego retiramos ese número y giramos por la PS3 chipeada con control.
                 </p>
               </div>
             </div>
@@ -402,7 +402,7 @@ export function PixelRoulette({
               <div>
                 <div className="flex items-center justify-between text-xs font-data text-amber-400 mb-2">
                   <span>1er Premio</span>
-                  <span>$200.000 COP + Teclado</span>
+                  <span>$250.000 COP + Redragon K552</span>
                 </div>
                 {raffleState.firstWinnerNumber > 0 ? (
                   <div className="bg-[#0b0f1c] border-2 border-amber-500 p-4">

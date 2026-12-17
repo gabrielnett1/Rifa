@@ -563,11 +563,47 @@ export function TicketBoard({
               )}
 
               {/* Payment details */}
-              <div className="bg-[#101628] border border-[#2c3a5e] p-3.5 space-y-2 text-xs">
-                <p className="font-semibold text-slate-200">Datos para transferir</p>
-                <div className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>Nequi: <strong className="font-data text-white">{raffleState.nequiNumber}</strong></span>
-                  {raffleState.nequiNumber && !raffleState.nequiNumber.startsWith('Por confirmar') && (
+              <div className="bg-[#101628] border border-[#2c3a5e] p-4 space-y-3 text-xs">
+                <p className="font-semibold text-slate-100">Datos para transferir</p>
+
+                <div className="flex flex-col items-center gap-2.5">
+                  <div className="w-44 h-44 bg-white p-2 border-2 border-[#324066]">
+                    <img
+                      src="/assets/qr_pago.png"
+                      alt="Código QR Bre-B para transferir a la llave @plata3014824649"
+                      className="w-full h-full object-contain pixelated-img"
+                    />
+                  </div>
+
+                  <div className="w-full bg-[#0b0f1c] border border-[#2c3a5e] px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="font-data text-sm font-bold text-amber-400">
+                      @plata3014824649
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('llave', '@plata3014824649')}
+                      className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedField === 'llave' ? 'Copiado' : 'Copiar llave'}
+                    </button>
+                  </div>
+
+                  <p className="text-center text-xs text-slate-300">
+                    A nombre de:{' '}
+                    <strong className="font-data text-white">
+                      Jen***** Dan**** Cha*****
+                    </strong>
+                  </p>
+                </div>
+
+                <p className="text-slate-300 leading-relaxed border-t border-[#222d4a] pt-2.5">
+                  Esta es la llave a la cual pueden transferir desde Nequi o cualquier otro medio de pago ya que no he podido recuperar mi Nequi aún.
+                </p>
+
+                {raffleState.nequiNumber && !raffleState.nequiNumber.startsWith('Por confirmar') && (
+                  <div className="flex items-center justify-between gap-2 text-slate-300 pt-1">
+                    <span>Nequi: <strong className="font-data text-white">{raffleState.nequiNumber}</strong></span>
                     <button
                       type="button"
                       onClick={() => handleCopy('nequi', raffleState.nequiNumber)}
@@ -576,11 +612,12 @@ export function TicketBoard({
                       <Copy className="w-3 h-3" />
                       {copiedField === 'nequi' ? 'Copiado' : 'Copiar'}
                     </button>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>Daviplata: <strong className="font-data text-white">{raffleState.daviplataNumber}</strong></span>
-                  {raffleState.daviplataNumber && !raffleState.daviplataNumber.startsWith('Por confirmar') && (
+                  </div>
+                )}
+
+                {raffleState.daviplataNumber && !raffleState.daviplataNumber.startsWith('Por confirmar') && (
+                  <div className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>Daviplata: <strong className="font-data text-white">{raffleState.daviplataNumber}</strong></span>
                     <button
                       type="button"
                       onClick={() => handleCopy('daviplata', raffleState.daviplataNumber)}
@@ -589,12 +626,7 @@ export function TicketBoard({
                       <Copy className="w-3 h-3" />
                       {copiedField === 'daviplata' ? 'Copiado' : 'Copiar'}
                     </button>
-                  )}
-                </div>
-                {raffleState.paymentNote && (
-                  <p className="text-slate-400 pt-1 leading-relaxed">
-                    {raffleState.paymentNote}
-                  </p>
+                  </div>
                 )}
               </div>
 
