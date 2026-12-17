@@ -634,14 +634,14 @@ export function TicketBoard({
               <form onSubmit={handleOnlineReservation} className="space-y-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Nombre o alias en el tablero
+                    Nombre o Alias en Twitter o Instagram (como quieras ser guardado)
                   </label>
                   <input
                     type="text"
                     maxLength={VALIDATION_LIMITS.HOLDER_MAX}
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Ej. Camila R."
+                    placeholder="Ej. Camila R. o @tu_usuario"
                     className="w-full bg-[#0b0f1c] border-2 border-[#324066] focus:border-amber-400 outline-none px-3 py-2 text-sm text-slate-100"
                   />
                 </div>
