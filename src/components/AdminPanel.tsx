@@ -60,6 +60,7 @@ export function AdminPanel({
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const [confirmReleaseAll, setConfirmReleaseAll] = useState(false);
+  const [confirmReleasePaidId, setConfirmReleasePaidId] = useState<string | null>(null);
 
   const handleViewReceipt = async (res: Reservation) => {
     setLoadingReceiptId(res.id);
@@ -107,6 +108,41 @@ export function AdminPanel({
       }
       await batch.commit();
       setAdminFeedback(`Reserva de ${res.buyerName} confirmada como pagada.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `reservations/${res.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevertReservationToPending = async (res: Reservation) => {
+    setBusyId(`revert_res_${res.id}`);
+    setAdminFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'reservations', res.id), {
+        status: 'pending',
+        updatedAt: serverTimestamp(),
+      });
+      for (const num of res.ticketNumbers) {
+        batch.set(doc(db, 'tickets', formatTicketId(num)), {
+          number: num,
+          status: 'reserved',
+          holder: res.buyerName.slice(0, VALIDATION_LIMITS.HOLDER_MAX),
+          reservationId: res.id,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      if (viewingReceipt?.res.id === res.id) {
+        setViewingReceipt({
+          ...viewingReceipt,
+          res: { ...res, status: 'pending' },
+        });
+      }
+      setAdminFeedback(
+        `Pago de ${res.buyerName} revertido: sus boletas (${res.ticketNumbers.map((n) => `#${formatTicketId(n)}`).join(', ')}) volvieron a estado reservado/pendiente.`
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `reservations/${res.id}`);
     } finally {
@@ -185,6 +221,27 @@ export function AdminPanel({
         updatedAt: serverTimestamp(),
       });
       setAdminFeedback(`Boleta #${ticket.id} liberada nuevamente como disponible.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `tickets/${ticket.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevertTicketToReserved = async (ticket: RaffleTicket) => {
+    setBusyId(`revert_ticket_${ticket.id}`);
+    setAdminFeedback(null);
+    try {
+      await setDoc(doc(db, 'tickets', ticket.id), {
+        number: ticket.number,
+        status: 'reserved',
+        holder: ticket.holder.slice(0, VALIDATION_LIMITS.HOLDER_MAX),
+        reservationId: ticket.reservationId || '',
+        updatedAt: serverTimestamp(),
+      });
+      setAdminFeedback(
+        `Boleta #${ticket.id} revertida de "pagada" a "reservada" (pendiente por pago).`
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `tickets/${ticket.id}`);
     } finally {
@@ -482,6 +539,19 @@ export function AdminPanel({
                             Confirmar Pago
                           </button>
                         )}
+                        {res.status === 'confirmed' && (
+                          <button
+                            type="button"
+                            disabled={busyId === `revert_res_${res.id}`}
+                            onClick={() => handleRevertReservationToPending(res)}
+                            className="pixel-btn inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-400 text-[#0f1424] font-semibold px-3 py-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {busyId === `revert_res_${res.id}`
+                              ? 'Revirtiendo...'
+                              : 'Revertir a pendiente'}
+                          </button>
+                        )}
                         {res.status !== 'confirmed' && (
                           <button
                             type="button"
@@ -560,6 +630,17 @@ export function AdminPanel({
                           >
                             <Check className="w-4 h-4" />
                             Confirmar Pago
+                          </button>
+                        )}
+                        {viewingReceipt.res.status === 'confirmed' && (
+                          <button
+                            type="button"
+                            disabled={busyId === `revert_res_${viewingReceipt.res.id}`}
+                            onClick={() => handleRevertReservationToPending(viewingReceipt.res)}
+                            className="pixel-btn inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-[#0f1424] font-bold text-xs px-3 py-2 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Revertir a pendiente
                           </button>
                         )}
                         <button
@@ -706,6 +787,87 @@ export function AdminPanel({
                           <Trash2 className="w-3.5 h-3.5" />
                           Liberar
                         </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Paid Tickets Revert List */}
+              <div className="border-t border-[#2c3a5e] pt-5 space-y-3">
+                <div>
+                  <h3 className="font-pixel text-sm text-emerald-400">
+                    Boletas marcadas como pagadas ({paidTickets.length})
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Si confirmaste un número por error o aún no te transfieren, reviértelo a reservada o libéralo al tablero.
+                  </p>
+                </div>
+
+                {paidTickets.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No hay boletas marcadas como pagadas todavía.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {paidTickets.map((ticket) => (
+                      <div
+                        key={ticket.id}
+                        className="bg-[#11172a] border border-emerald-500/40 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-data font-bold text-emerald-400">
+                            #{ticket.id}
+                          </span>{' '}
+                          <span className="text-slate-200 truncate">
+                            {ticket.holder || 'Sin nombre'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyId === `revert_ticket_${ticket.id}`}
+                            onClick={() => handleRevertTicketToReserved(ticket)}
+                            className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            title="Volver a reservada (pendiente por pago)"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Pendiente
+                          </button>
+
+                          {confirmReleasePaidId === ticket.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={busyId === `release_${ticket.id}`}
+                                onClick={async () => {
+                                  await handleReleaseSingleTicket(ticket);
+                                  setConfirmReleasePaidId(null);
+                                }}
+                                className="text-rose-300 bg-rose-900 px-1.5 py-0.5 font-bold cursor-pointer"
+                              >
+                                Sí
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmReleasePaidId(null)}
+                                className="text-slate-400 hover:text-white cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReleasePaidId(ticket.id)}
+                              className="text-rose-400 hover:text-rose-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              title="Liberar como disponible"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Liberar
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
