@@ -179,7 +179,12 @@ export default function App() {
   );
   const takenCount = paidCount + reservedCount;
   const raisedCop = paidCount * TICKET_PRICE_COP;
+  const remainingCop = Math.max(0, RAFFLE_GOAL_COP - raisedCop);
   const progressPct = Math.min(100, Math.round((paidCount / TOTAL_TICKETS) * 100));
+  const reservedPct = Math.min(
+    100 - progressPct,
+    Math.round((reservedCount / TOTAL_TICKETS) * 100)
+  );
 
   const myReservations = useMemo(() => {
     if (!user) return [];
@@ -329,14 +334,8 @@ export default function App() {
                 <p className="font-data text-2xl font-bold text-emerald-400">
                   {formatCop(raisedCop)}
                 </p>
-                <div className="mt-2 h-2.5 w-full bg-[#0b0f1c] border border-[#324066]">
-                  <div
-                    className="h-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-                <p className="text-[11px] font-data text-slate-400 mt-1">
-                  {progressPct}% de {formatCop(RAFFLE_GOAL_COP)}
+                <p className="text-xs font-data text-slate-400 mt-1">
+                  Faltan {formatCop(remainingCop)}
                 </p>
               </div>
 
@@ -348,6 +347,130 @@ export default function App() {
                 <p className="text-xs text-slate-400 mt-1">
                   Al completarse los 120 números
                 </p>
+              </div>
+            </div>
+
+            {/* Full-width Modulor Progress Bar */}
+            <div className="mt-4 pixel-panel p-4 sm:p-5">
+              <div className="flex flex-wrap items-end justify-between gap-2 mb-2">
+                <div>
+                  <p className="text-[11px] font-data text-amber-400 uppercase tracking-wider">
+                    Avance hasta la meta · Escala Modulor
+                  </p>
+                  <p className="font-data text-sm sm:text-base text-slate-200 mt-0.5">
+                    <span className="text-emerald-400 font-bold">{formatCop(raisedCop)}</span>{' '}
+                    <span className="text-slate-400">de {formatCop(RAFFLE_GOAL_COP)}</span>
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="font-pixel text-lg sm:text-xl text-amber-400">
+                    {progressPct}%
+                  </span>
+                  <p className="text-[11px] font-data text-slate-400">
+                    {paidCount} pagadas{reservedCount > 0 ? ` · ${reservedCount} reservadas` : ''}
+                  </p>
+                </div>
+              </div>
+
+              {/* Architectural Track with standing Pixel-Art Modulor */}
+              <div className="relative pt-[84px] sm:pt-[96px] pb-6 px-2 sm:px-3">
+                {/* Track & Bars */}
+                <div className="relative h-5 w-full bg-[#0b0f1c] border-2 border-[#324066] shadow-[inset_0_2px_0_rgba(0,0,0,0.45)]">
+                  {/* Golden Ratio / Modulor vertical reference grid aligned to track width */}
+                  {[
+                    { pct: 23.6, label: '23.6%', color: 'border-orange-500/45', text: 'text-orange-400/90' },
+                    { pct: 38.2, label: '38.2%', color: 'border-sky-400/45', text: 'text-sky-400/90' },
+                    { pct: 61.8, label: '61.8%', color: 'border-orange-500/45', text: 'text-orange-400/90' },
+                    { pct: 100, label: 'Meta', color: 'border-emerald-400/50', text: 'text-emerald-400/90' },
+                  ].map((mark) => (
+                    <div
+                      key={mark.pct}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -top-[72px] sm:-top-[84px] -bottom-1 border-r border-dashed ${mark.color}`}
+                      style={{ left: `${mark.pct}%` }}
+                    >
+                      <span
+                        className={`absolute top-full mt-2 text-[10px] font-data whitespace-nowrap ${
+                          mark.pct === 100 ? 'right-0' : '-translate-x-1/2'
+                        } ${mark.text}`}
+                      >
+                        {mark.label}
+                      </span>
+                    </div>
+                  ))}
+
+                  {/* Zero mark aligned to track start */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 top-full mt-2 text-[10px] font-data text-slate-500"
+                  >
+                    0%
+                  </span>
+
+                  {/* Subtle Le Corbusier Serie Roja / Azul pixel baseline segments */}
+                  <div className="flex h-full w-full relative overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-500 relative"
+                      style={{ width: `${progressPct}%` }}
+                    >
+                      <div className="absolute inset-x-0 top-0 h-1.5 bg-emerald-300/35" />
+                    </div>
+                    {reservedPct > 0 && (
+                      <div
+                        className="h-full bg-amber-500/40 border-l border-amber-400/60 transition-all duration-500"
+                        style={{ width: `${reservedPct}%` }}
+                        title={`${reservedCount} boletas reservadas pendientes por confirmar`}
+                      />
+                    )}
+                  </div>
+
+                  {/* Standing Pixel-Art Modulor Marker */}
+                  <div
+                    className="absolute bottom-full -mb-[2px] -translate-x-1/2 transition-all duration-500 z-10 flex flex-col items-center pointer-events-none"
+                    style={{
+                      left: `clamp(16px, ${progressPct}%, calc(100% - 16px))`,
+                    }}
+                  >
+                    <span className="font-data text-[10px] font-bold bg-[#070a12] border border-amber-400 text-amber-300 px-1.5 py-0.5 leading-none mb-1 whitespace-nowrap shadow-[2px_2px_0_#070a12]">
+                      {progressPct >= 100 ? '¡Meta!' : `${progressPct}%`}
+                    </span>
+                    <img
+                      src="/assets/modulor_pixel.png"
+                      alt="Figura en pixel art del Modulor de Le Corbusier marcando el avance de la meta"
+                      className="h-[60px] sm:h-[74px] w-auto pixelated-img drop-shadow-[2px_2px_0_#070a12]"
+                    />
+                  </div>
+
+                  {/* Plumb line inside the track marking exact fill edge */}
+                  {progressPct > 0 && progressPct < 100 && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-0 bottom-0 w-0.5 bg-amber-300 shadow-[0_0_6px_rgba(251,191,36,0.75)] transition-all duration-500"
+                      style={{ left: `${progressPct}%` }}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-data text-slate-400">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-emerald-500 border border-emerald-300/60 inline-block" />
+                    Confirmadas
+                  </span>
+                  {reservedCount > 0 && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 bg-amber-500/45 border border-amber-400/70 inline-block" />
+                      Reservadas
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-0.5 bg-orange-400 inline-block" />
+                    <span className="w-2.5 h-0.5 bg-sky-400 inline-block" />
+                    Proporciones φ (Modulor)
+                  </span>
+                </div>
+                <span>Faltan {TOTAL_TICKETS - paidCount} boletas para la meta</span>
               </div>
             </div>
           </div>
